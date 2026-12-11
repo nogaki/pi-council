@@ -99,7 +99,7 @@ Choose 2–6 participants. Setup supplies model-neutral requirements-first roles
 
 ## Time budget and cost
 
-Default: **600 seconds per individual response**, including tool use. The chair gets the same budget for each synthesis and detailed implementation-plan response. This is not a total meeting deadline. Models receive an English reminder on every discussion/synthesis request with total budget, UTC deadline and remaining seconds, refreshed after tool use. The reminder instructs them to stop exploring in time to return a useful answer with unfinished checks clearly named.
+Default: **600 seconds per individual response**, including tool use. The chair gets the same budget for each synthesis and detailed implementation-plan response. This is not a total meeting deadline. Each discussion/synthesis request ends with an English reminder carrying the total budget and the UTC deadline. It is part of the saved prompt, not a per-request context injection, so the provider's prompt cache stays valid across the tool continuations of that response; it therefore states the budget once and is not refreshed with a remaining-seconds countdown. The reminder instructs models to stop exploring in time to return a useful answer with unfinished checks clearly named.
 
 A pi-side timer calls `session.abort()` at the deadline. This is cooperative cancellation, not process isolation. Setup is outside the response budget; model-runtime initialization has a separate 15-second deadline. Each response, including detailed planning, also has a 20-turn cap. SDK-internal compaction uses its own prompt but remains subject to the response timer.
 

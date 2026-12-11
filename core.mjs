@@ -190,7 +190,7 @@ export class Council {
         tools,
       });
       if (this.stopped) { session.dispose(); throw new Error('Council stopped'); }
-      retained = { session, transform: session.agent.transformContext };
+      retained = { session };
       this.sessions.set(participant.name, retained);
       try {
         await session.bindExtensions({});
@@ -205,18 +205,16 @@ export class Council {
         throw error;
       }
     }
-    const { session, transform } = retained;
+    const { session } = retained;
     let timedOut = false, turns = 0, overBudget = false, message;
     const deadline = Date.now() + meeting.config.timeoutSeconds * 1000;
-    session.agent.transformContext = async (messages, signal) => {
-      const context = transform ? await transform(messages, signal) : messages;
-      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-      return [...context, { role: 'user', timestamp: Date.now(), content:
-        `FACILITATOR TIME BUDGET: This response has a total budget of ${meeting.config.timeoutSeconds} seconds, including tool use. ` +
-        `Deadline: ${new Date(deadline).toISOString()}. Remaining: ${remaining} seconds. ` +
-        'Return a useful final answer before the deadline. Stop exploring in time to summarize findings, uncertainty and unfinished checks. ' +
-        'Do not claim checks you did not complete. This reminder applies to this request only.' }];
-    };
+    // ponytail: the budget goes into the saved prompt, not a per-request context hook. An
+    // unsaved message on every request defeats prompt caching (see pi-claude-bridge README).
+    // Trade-off: no mid-run "Remaining" refresh; the timer still aborts at the deadline.
+    const budget = `FACILITATOR TIME BUDGET: This response has a total budget of ${meeting.config.timeoutSeconds} seconds, including tool use. ` +
+      `Deadline: ${new Date(deadline).toISOString()}. ` +
+      'Return a useful final answer before the deadline. Stop exploring in time to summarize findings, uncertainty and unfinished checks. ' +
+      'Do not claim checks you did not complete. This reminder applies to this response only.';
     const timer = setTimeout(() => { timedOut = true; void session.abort(); }, meeting.config.timeoutSeconds * 1000);
     const unsubscribe = session.subscribe(event => {
       if (event.type === 'message_end' && event.message.role === 'assistant') message = event.message;
@@ -227,7 +225,7 @@ export class Council {
     });
     try {
       check(!this.stopped, 'Council stopped');
-      await session.prompt(bounded(prompt), { expandPromptTemplates: false });
+      await session.prompt(bounded(`${prompt}\n\n${budget}`), { expandPromptTemplates: false });
       check(!this.stopped && !timedOut && !overBudget, timedOut ? 'Participant deadline exceeded' : overBudget ? 'Participant turn budget exceeded' : 'Council stopped');
       check(message?.stopReason === 'stop', message?.errorMessage || `Incomplete response: ${message?.stopReason ?? 'none'}`);
       const answer = message.content.filter(c => c.type === 'text').map(c => c.text).join('\n');

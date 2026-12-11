@@ -100,8 +100,8 @@ const runtime = {
     const emit = (aborted = false) => {
       const error = aborted || (fail && m.id === 'model-b');
       const message = { role: 'assistant', api: m.api, provider: m.provider, model: m.id, usage,
-        content: [{ type: 'text', text: JSON.stringify(context.messages.at(-2)).includes('DETAILED IMPLEMENTATION PLAN')
-          ? planOutput : JSON.stringify(context.messages.at(-2)).includes('CHAIR SYNTHESIS')
+        content: [{ type: 'text', text: JSON.stringify(context.messages.at(-1)).includes('DETAILED IMPLEMENTATION PLAN')
+          ? planOutput : JSON.stringify(context.messages.at(-1)).includes('CHAIR SYNTHESIS')
             ? `${invalidDecision ? 'MAYBE' : keepDiscussing ? 'CONTINUE' : 'DONE'}\n${incompleteSpec ? '## Objective\nIncomplete design.\n' : mockSpec}${m.id}: published answer`
             : `${m.id}: published answer` }],
         stopReason: aborted ? 'aborted' : error ? 'error' : 'stop', timestamp: Date.now(),
@@ -138,20 +138,20 @@ try {
   assert.match(progress[0], /a \[chair\]: test\/model\/a:1 — Architect/);
   assert.match(progress[0], /b: test\/model-b — Critic/);
   assert(first.includes('Do not start that stage automatically'));
-  assert(JSON.stringify(observed[0].messages.at(-2)).includes('design SPEC'));
-  assert(JSON.stringify(observed[0].messages.at(-2)).includes(parentContext));
-  assert(observed.filter(o => JSON.stringify(o.messages.at(-2)).includes('CHAIR SYNTHESIS')).every(o => JSON.stringify(o.messages.at(-2)).includes(parentContext)));
-  assert(observed.every(o => !JSON.stringify(o.messages.at(-2)).includes('DETAILED IMPLEMENTATION PLAN')), 'Discussion must not trigger detailed planning');
+  assert(JSON.stringify(observed[0].messages.at(-1)).includes('design SPEC'));
+  assert(JSON.stringify(observed[0].messages.at(-1)).includes(parentContext));
+  assert(observed.filter(o => JSON.stringify(o.messages.at(-1)).includes('CHAIR SYNTHESIS')).every(o => JSON.stringify(o.messages.at(-1)).includes(parentContext)));
+  assert(observed.every(o => !JSON.stringify(o.messages.at(-1)).includes('DETAILED IMPLEMENTATION PLAN')), 'Discussion must not trigger detailed planning');
   assert(council.meeting.lastRound.results.every(r => r.status === 'ok'));
   const sessions = [...council.sessions.values()].map(s => s.session);
   assert(sessions.every(s => s.sessionFile === undefined));
   assert(!JSON.stringify(observed[0].messages).includes('model-b: published answer'));
   await council.run('Added rollback requirement');
   assert.deepEqual([...council.sessions.values()].map(s => s.session), sessions, 'Retain the same SDK objects');
-  const second = observed.slice(6).filter(o => !JSON.stringify(o.messages.at(-2)).includes('CHAIR SYNTHESIS'));
+  const second = observed.slice(6).filter(o => !JSON.stringify(o.messages.at(-1)).includes('CHAIR SYNTHESIS'));
   assert(second.every(o => o.messages.some(m => m.role === 'assistant')));
   for (const expected of ['Added rollback requirement', 'model-b: published answer', 'model/a:1: published answer']) {
-    assert(second.every(o => JSON.stringify(o.messages.at(-2)).includes(expected)));
+    assert(second.every(o => JSON.stringify(o.messages.at(-1)).includes(expected)));
   }
   assert.match(await council.run('Keep dissent visible'), /published answer/);
   assert.deepEqual(readdirSync(dir), [], 'No meeting, transcript, session or PLAN files');
@@ -165,7 +165,7 @@ try {
   assert.equal(observed.length, beforePlan + 1, 'Only the chair expands the design; no debate loop');
   assert.equal(observed.at(-1).id, model.id);
   assert.equal(council.meeting.lastRound.summary, design, 'Detailed planning must not replace the source design');
-  const detailPrompt = JSON.stringify(observed.at(-1).messages.at(-2));
+  const detailPrompt = JSON.stringify(observed.at(-1).messages.at(-1));
   for (const phrase of [design, parentContext, 'Include rollback tests', 'exact file paths', '2–5 minutes', 'test code', 'expected results', 'Self-review']) assert(detailPrompt.includes(JSON.stringify(phrase).slice(1, -1)), phrase);
   assert(JSON.stringify(observed.at(-1).messages.at(-1)).includes('TIME BUDGET'));
   assert.deepEqual([...council.sessions.values()].map(s => s.session), sessions);
@@ -230,14 +230,18 @@ try {
   await council.start({ cwd: dir, config: { ...config, timeoutSeconds: 1800 }, mode: 'discussion', topic: 'Tool deadline test' }, options);
   const probeStart = observed.length;
   await council.run();
-  const calls = observed.slice(probeStart).filter(o => !JSON.stringify(o.messages.at(-2)).includes('CHAIR SYNTHESIS'));
+  const calls = observed.slice(probeStart).filter(o => !JSON.stringify(o.messages.at(-1)).includes('CHAIR SYNTHESIS'));
   assert.equal(calls.length, 6);
-  assert(calls.every(o => o.messages.at(-1).content.includes('total budget of 1800 seconds')));
+  assert(calls.every(o => JSON.stringify(o.messages).includes('total budget of 1800 seconds')));
   for (const id of [model.id, 'model-b']) {
     const pair = calls.filter(o => o.id === id);
-    const remaining = pair.map(o => Number(o.messages.at(-1).content.match(/Remaining: (\d+)/)[1]));
-    assert(remaining[1] < remaining[0]);
-    assert.equal(pair[1].messages.filter(m => typeof m.content === 'string' && m.content.includes('FACILITATOR TIME BUDGET')).length, 1);
+    // Regression: the budget reminder is a saved user message, so the same text reappears in the
+    // next request of that ask. An unsaved per-request context injection does not, and it
+    // rewrites the provider's prompt cache on every request (see pi-claude-bridge README).
+    const reminder = JSON.stringify(pair[0].messages.at(-1).content);
+    assert(reminder.includes('FACILITATOR TIME BUDGET'), 'The budget reminder rides in the saved prompt');
+    assert(pair[1].messages.some(m => JSON.stringify(m.content) === reminder),
+      'The budget reminder must be saved in history, not injected per request');
   }
   toolProbe = false;
   stall = true;
