@@ -37,7 +37,8 @@ export function validateConfig(raw) {
   const chair = raw.chair ?? participants[0].name;
   check(participants.some(p => p.name === chair), 'Chair must name a participant');
   return { participants, chair,
-    timeoutSeconds: integer(raw.timeoutSeconds, 600, 10, 1800, 'timeoutSeconds'),
+    // setTimeout overflows past 2^31-1 ms and would fire at once.
+    timeoutSeconds: integer(raw.timeoutSeconds, 600, 10, Math.floor(0x7fffffff / 1000), 'timeoutSeconds'),
     maxRounds: integer(raw.maxRounds, 10, 1, Number.MAX_SAFE_INTEGER, 'maxRounds'),
     maxTurns: integer(raw.maxTurns, 20, 1, Number.MAX_SAFE_INTEGER, 'maxTurns'),
     ...(raw.tools === undefined ? {} : { tools: [...new Set(raw.tools.map(t => t.trim()))] }),
