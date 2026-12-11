@@ -27,6 +27,8 @@ const registry = { find: (p, id) => p === 'test' ? { ...model, id } : undefined,
 assert.equal(config.maxRounds, 10);
 assert.equal(config.timeoutSeconds, 600);
 assert.equal(validateConfig({ ...config, timeoutSeconds: 120 }).timeoutSeconds, 120);
+assert.equal(validateConfig({ ...config, timeoutSeconds: 1800 }).timeoutSeconds, 1800);
+assert.throws(() => validateConfig({ ...config, timeoutSeconds: 1801 }), /Invalid timeoutSeconds/);
 assert.equal(validateConfig({ ...config, maxRounds: 25 }).maxRounds, 25);
 for (const maxRounds of [0, 1.5]) assert.throws(() => validateConfig({ ...config, maxRounds }));
 assert.equal(resolveParticipants(config, registry)[0].model.id, 'model/a:1');
@@ -225,11 +227,12 @@ try {
   incompleteSpec = false;
 
   toolProbe = true;
-  await council.start({ cwd: dir, config, mode: 'discussion', topic: 'Tool deadline test' }, options);
+  await council.start({ cwd: dir, config: { ...config, timeoutSeconds: 1800 }, mode: 'discussion', topic: 'Tool deadline test' }, options);
   const probeStart = observed.length;
   await council.run();
   const calls = observed.slice(probeStart).filter(o => !JSON.stringify(o.messages.at(-2)).includes('CHAIR SYNTHESIS'));
   assert.equal(calls.length, 6);
+  assert(calls.every(o => o.messages.at(-1).content.includes('total budget of 1800 seconds')));
   for (const id of [model.id, 'model-b']) {
     const pair = calls.filter(o => o.id === id);
     const remaining = pair.map(o => Number(o.messages.at(-1).content.match(/Remaining: (\d+)/)[1]));
