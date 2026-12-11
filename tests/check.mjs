@@ -30,6 +30,9 @@ assert.equal(validateConfig({ ...config, timeoutSeconds: 120 }).timeoutSeconds, 
 assert.equal(validateConfig({ ...config, timeoutSeconds: 1800 }).timeoutSeconds, 1800);
 assert.throws(() => validateConfig({ ...config, timeoutSeconds: 1801 }), /Invalid timeoutSeconds/);
 assert.equal(validateConfig({ ...config, maxRounds: 25 }).maxRounds, 25);
+assert.equal(config.maxTurns, 20);
+assert.equal(validateConfig({ ...config, maxTurns: 50 }).maxTurns, 50);
+assert.throws(() => validateConfig({ ...config, maxTurns: 0 }), /Invalid maxTurns/);
 for (const maxRounds of [0, 1.5]) assert.throws(() => validateConfig({ ...config, maxRounds }));
 assert.equal(resolveParticipants(config, registry)[0].model.id, 'model/a:1');
 assert.throws(() => resolveParticipants(config, { ...registry, hasConfiguredAuth: () => false }), /auth/i);
@@ -243,6 +246,10 @@ try {
     assert(pair[1].messages.some(m => JSON.stringify(m.content) === reminder),
       'The budget reminder must be saved in history, not injected per request');
   }
+  probeCalls.clear();
+  await council.start({ cwd: dir, config: { ...config, maxTurns: 1 }, mode: 'discussion', topic: 'Turn cap' }, options);
+  await assert.rejects(() => council.run(), /Discussion interrupted/);
+  assert(council.meeting.lastRound.results.every(r => r.error === 'Participant turn budget exceeded'));
   toolProbe = false;
   stall = true;
   await council.start({ cwd: dir, config: { ...config, timeoutSeconds: 10 }, mode: 'discussion', topic: 'Timeout' }, options);

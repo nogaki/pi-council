@@ -18,7 +18,7 @@ function keys(value, allowed) {
   for (const key of Object.keys(value)) check(allowed.includes(key), `Unknown configuration field: ${key}`);
 }
 export function validateConfig(raw) {
-  keys(raw, ['participants', 'chair', 'timeoutSeconds', 'maxRounds', 'tools', 'extensions']);
+  keys(raw, ['participants', 'chair', 'timeoutSeconds', 'maxRounds', 'maxTurns', 'tools', 'extensions']);
   for (const key of ['tools', 'extensions']) {
     check(raw[key] === undefined || (Array.isArray(raw[key]) && raw[key].every(item => typeof item === 'string' && item.trim())), `${key} must be an array of nonempty strings`);
   }
@@ -39,6 +39,7 @@ export function validateConfig(raw) {
   return { participants, chair,
     timeoutSeconds: integer(raw.timeoutSeconds, 600, 10, 1800, 'timeoutSeconds'),
     maxRounds: integer(raw.maxRounds, 10, 1, Number.MAX_SAFE_INTEGER, 'maxRounds'),
+    maxTurns: integer(raw.maxTurns, 20, 1, Number.MAX_SAFE_INTEGER, 'maxTurns'),
     ...(raw.tools === undefined ? {} : { tools: [...new Set(raw.tools.map(t => t.trim()))] }),
     ...(raw.extensions === undefined ? {} : { extensions: [...new Set(raw.extensions.map(p => p.trim()))] }) };
 }
@@ -218,7 +219,7 @@ export class Council {
     const timer = setTimeout(() => { timedOut = true; void session.abort(); }, meeting.config.timeoutSeconds * 1000);
     const unsubscribe = session.subscribe(event => {
       if (event.type === 'message_end' && event.message.role === 'assistant') message = event.message;
-      if (event.type === 'turn_end' && ++turns >= 20 && event.message.stopReason === 'toolUse') {
+      if (event.type === 'turn_end' && ++turns >= meeting.config.maxTurns && event.message.stopReason === 'toolUse') {
         overBudget = true;
         void session.abort();
       }
